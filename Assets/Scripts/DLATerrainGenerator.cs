@@ -5,9 +5,14 @@ using System.Collections;
 using UnityEditor;
 #endif
 
+public enum TerrainType1 { Flat, Mountain, Island }
+
 [System.Serializable]
 public class DLATerrainSettings
 {
+    [Header("Terrain Preset")]
+    public TerrainType1 TerrainType1 = TerrainType1.Flat;
+
     [Header("DLA Parameters")]
     public int mapSize = 512;
     public int maxParticles = 5000;
@@ -31,6 +36,11 @@ public class DLATerrainSettings
     [Header("Advanced Height Control")]
     public bool useCustomCurve = false;
     public AnimationCurve heightFalloffCurve; // Custom falloff curve
+
+    
+    [Header("Height-based Materials")]
+    public Material[] terrainLayers; // size must match heightRanges.Length
+    public Vector2[] heightRanges;   // e.g. (0,10), (10,50), (50,100)
 
     [Header("Unity Terrain")]
     public float terrainHeight = 100f;
@@ -59,6 +69,13 @@ public class DLATerrainGenerator : MonoBehaviour
     private List<Vector2Int> occupiedPositions;
     private Texture2D debugTexture;
     private bool isGenerating = false;
+
+    // Stats
+    [Header("Stats (computed after generation)")]
+    [SerializeField] private float averageHeightNormalized;
+    [SerializeField] private float standardDeviationNormalized;
+    [SerializeField] private float averageHeightWorld;
+    [SerializeField] private float standardDeviationWorld;
     
     // Distance-based height calculation fields
     private float maxDistanceFromSeed = 0f;
@@ -79,6 +96,33 @@ public class DLATerrainGenerator : MonoBehaviour
         new Vector2Int(1, -1), new Vector2Int(-1, 1)
     };
 
+    
+    private void ApplyTerrainPreset()
+    {
+        switch (settings.TerrainType1)
+        {
+            case TerrainType1.Flat:
+                settings.heightMultiplier = 0.2f;
+                settings.falloffPower = 1.0f;
+                settings.maxBlurDistance = 50f;
+                settings.smoothingPasses = 1;
+                break;
+            case TerrainType1.Mountain:
+                settings.heightMultiplier = 1.0f;
+                settings.falloffPower = 4.0f;
+                settings.maxBlurDistance = 30f;
+                settings.smoothingPasses = 2;
+                break;
+            case TerrainType1.Island:
+                settings.heightMultiplier = 0.6f;
+                settings.falloffPower = 2.5f;
+                settings.maxBlurDistance = 60f;
+                settings.smoothingPasses = 2;
+                break;
+        }
+    }
+
+
     void Start()
     {
         if (generateOnStart)
@@ -89,6 +133,7 @@ public class DLATerrainGenerator : MonoBehaviour
 
     public void GenerateTerrain()
     {
+        ApplyTerrainPreset();
         if (!isGenerating)
         {
             StartCoroutine(GenerateTerrainCoroutine());
@@ -412,6 +457,7 @@ public class DLATerrainGenerator : MonoBehaviour
         
         // STEP 3: Normalize final heightmap
         NormalizeHeightMap();
+        CalculateHeightStatistics();
     }
 
     private IEnumerator CreateDistanceFieldHeightmap()
@@ -634,6 +680,59 @@ public class DLATerrainGenerator : MonoBehaviour
         return output;
     }
 
+    
+    private void SetTerrainMaterialsBasedOnHeight()
+    {
+        if (terrain == null || terrain.terrainData == null || settings.terrainLayers == null || settings.heightRanges == null)
+            return;
+
+        TerrainLayer[] layers = new TerrainLayer[settings.terrainLayers.Length];
+        for (int i = 0; i < layers.Length; i++)
+        {
+            layers[i] = new TerrainLayer();
+            layers[i].diffuseTexture = (Texture2D)(settings.terrainLayers[i]?.mainTexture);
+            layers[i].tileSize = new Vector2(50, 50);
+        }
+
+        terrain.terrainData.terrainLayers = layers;
+
+        float[,,] alphaMap = new float[terrain.terrainData.alphamapWidth, terrain.terrainData.alphamapHeight, layers.Length];
+
+        for (int x = 0; x < terrain.terrainData.alphamapWidth; x++)
+        {
+            for (int y = 0; y < terrain.terrainData.alphamapHeight; y++)
+            {
+                float normX = (float)x / (terrain.terrainData.alphamapWidth - 1);
+                float normY = (float)y / (terrain.terrainData.alphamapHeight - 1);
+                int hmX = Mathf.RoundToInt(normX * (terrain.terrainData.heightmapResolution - 1));
+                int hmY = Mathf.RoundToInt(normY * (terrain.terrainData.heightmapResolution - 1));
+                float height = terrain.terrainData.GetHeight(hmY, hmX);
+
+                bool assigned = false;
+                for (int i = 0; i < settings.heightRanges.Length; i++)
+                {
+                    float min = settings.heightRanges[i].x;
+                    float max = settings.heightRanges[i].y;
+
+                    if (height >= min && height < max)
+                    {
+                        alphaMap[x, y, i] = 1f;
+                        assigned = true;
+                        break;
+                    }
+                }
+
+                if (!assigned)
+                {
+                    alphaMap[x, y, 0] = 1f; // fallback to first layer
+                }
+            }
+        }
+
+        terrain.terrainData.SetAlphamaps(0, 0, alphaMap);
+    }
+
+
     private void CreateUnityTerrain()
     {
         // Get or create terrain component
@@ -669,6 +768,8 @@ public class DLATerrainGenerator : MonoBehaviour
         }
 
         terrain.terrainData = terrainData;
+
+        SetTerrainMaterialsBasedOnHeight();
 
         // Add terrain collider
         TerrainCollider collider = GetComponent<TerrainCollider>();
@@ -710,7 +811,11 @@ public class DLATerrainGenerator : MonoBehaviour
             for (int y = 0; y < settings.mapSize; y++)
             {
                 float height = heightMap[x, y];
-                Color color = new Color(height, height, height, 1f);
+                Color color = (height < 0.2f ? Color.blue :
+                height < 0.4f ? Color.green :
+                height < 0.6f ? Color.yellow :
+                height < 0.8f ? new Color(0.5f, 0.25f, 0f) :
+                Color.white);
                 exportTexture.SetPixel(x, y, color);
             }
         }
@@ -780,7 +885,11 @@ public class DLATerrainGenerator : MonoBehaviour
             for (int y = 0; y < settings.mapSize; y++)
             {
                 float height = heightMap[x, y];
-                Color color = new Color(height, height, height, 1f);
+                Color color = (height < 0.2f ? Color.blue :
+                height < 0.4f ? Color.green :
+                height < 0.6f ? Color.yellow :
+                height < 0.8f ? new Color(0.5f, 0.25f, 0f) :
+                Color.white);
                 debugTexture.SetPixel(x, y, color);
             }
         }
@@ -900,6 +1009,35 @@ public class DLATerrainGenerator : MonoBehaviour
         }
         return "";
     }
+
+    private void CalculateHeightStatistics()
+    {
+        float sum = 0f;
+        float sumSquared = 0f;
+        int count = settings.mapSize * settings.mapSize;
+
+        for (int x = 0; x < settings.mapSize; x++)
+        {
+            for (int y = 0; y < settings.mapSize; y++)
+            {
+                float h = heightMap[x, y];
+                sum += h;
+                sumSquared += h * h;
+            }
+        }
+
+        float average = sum / count;
+        float variance = (sumSquared / count) - (average * average);
+        float stdDev = Mathf.Sqrt(Mathf.Max(0f, variance));
+
+        averageHeightNormalized = average;
+        standardDeviationNormalized = stdDev;
+        averageHeightWorld = average * settings.terrainHeight;
+        standardDeviationWorld = stdDev * settings.terrainHeight;
+
+        Debug.Log($"[DLA Terrain Stats] Avg (0-1): {averageHeightNormalized:F4} | StdDev (0-1): {standardDeviationNormalized:F4} | Avg (world): {averageHeightWorld:F2} | StdDev (world): {standardDeviationWorld:F2}");
+    }
+
 }
 
 #if UNITY_EDITOR
