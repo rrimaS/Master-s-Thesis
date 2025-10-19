@@ -288,26 +288,24 @@ MonoBehaviour:
   settings:
     mapSize: 256
     maxParticles: 3000
-    maxWalkSteps: 5000
+    maxWalkSteps: 15000
     stickiness: 0.9
     seedCount: 3
     centerStart: 1
-    clusterRadius: 2
+    clusterRadius: 3
+    spawnOnCircle: 1
+    spawnCircleRadiusFactor: 0.42
     smoothingPasses: 2
     smoothingRadii:
-    - 2
-    - 8
-    - 16
-    - 32
+    - 4
+    - 14
     smoothingWeights:
-    - 1
-    - 0.7
+    - 0.8
     - 0.5
-    - 0.2
-    maxBlurDistance: 120
-    falloffPower: 2.5
-    heightMultiplier: 0.8
-    minimumHeight: 0.1
+    maxBlurDistance: 90
+    falloffPower: 3
+    heightMultiplier: 0.7
+    minimumHeight: 0.04
     useCustomCurve: 0
     heightFalloffCurve:
       serializedVersion: 2
@@ -315,10 +313,19 @@ MonoBehaviour:
       m_PreInfinity: 2
       m_PostInfinity: 2
       m_RotationOrder: 4
-    terrainHeight: 80
-    terrainWidth: 300
-    terrainLength: 300
-    terrainMaterial: {fileID: 2100000, guid: cd8c9e1816ec0934593436da8a088a83, type: 2}
+    enableEdgeFalloff: 1
+    edgeFalloffExponent: 1.2
+    terrainHeight: 180
+    terrainWidth: 600
+    terrainLength: 600
+    terrainMaterial: {fileID: 2100000, guid: ed4c6d324a84d2b40b20589ba72eb7dd, type: 2}
+    enableHeightColoring: 1
+    bandThresholds: {x: 0.2, y: 0.45, z: 0.75, w: 1}
+    band1Color: {r: 0.86, g: 0.8, b: 0.62, a: 1}
+    band2Color: {r: 0.45, g: 0.65, b: 0.4, a: 1}
+    band3Color: {r: 0.45, g: 0.45, b: 0.45, a: 1}
+    band4Color: {r: 0.95, g: 0.95, b: 0.98, a: 1}
+    alphamapResolution: 512
     autoExportHeightmap: 1
     heightmapFileName: DLA_Heightmap
     exportFormat: 0
